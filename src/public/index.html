@@ -167,7 +167,8 @@
 
   // ------------------------------------------------------------ websocket
   function connect() {
-    ws = new WebSocket(`ws://${location.host}`);
+    const token = document.querySelector('meta[name="vb-token"]')?.content || "";
+    ws = new WebSocket(`ws://${location.host}/?token=${encodeURIComponent(token)}`);
     ws.onopen = () => { $("ws").textContent = "connected"; };
     ws.onclose = () => { $("ws").textContent = "disconnected — retrying"; setTimeout(connect, 1000); };
     ws.onmessage = (ev) => {

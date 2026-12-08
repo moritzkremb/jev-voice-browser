@@ -53,6 +53,10 @@ never sees it.
 
 **Security:** the server listens on `127.0.0.1` only. Anyone who can reach the control port can
 drive the browser and spend your API credits, so only use `--host 0.0.0.0` on a network you trust.
+Other web pages open in the same Chrome cannot: the WebSocket only accepts the control page's own
+origin plus a per-launch token embedded in that page, a loopback server refuses requests whose
+`Host` is not `localhost` / `127.0.0.1` (DNS rebinding), and each connection is capped at about
+10 transcript/command messages per second.
 The controlled Chromium uses a persistent profile in `.browser-profile/` (gitignored) — don't log
 into accounts there that you wouldn't want a mis-heard "click place order" to touch; destructive
 clicks require a spoken "confirm", but treat that as a convenience, not a guarantee.
