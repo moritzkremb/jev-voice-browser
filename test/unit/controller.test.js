@@ -400,3 +400,71 @@ test("pending confirmation timer is cleaned up on close", async (t) => {
   assert.equal(clearPending.mock.callCount(), 0, "no expiry callback after close");
   assert.equal(pendingEvents.length, notifications, "no expiry event after close");
 });
+
+test("an action that loads a new page is recorded as navigated", async () => {
+  const { c, browser } = setup({ execMs: 0 });
+  browser.currentUrl = () => browser.url;
+  c._execute = async (action) => {
+    if (action.type === "click_element") browser.url = "https://example.com/next";
+    return { ok: true, detail: browser.url };
+  };
+  await c.start();
+  await c._runAction({ type: "scroll_down", amount: "page" });
+  await c._runAction({ type: "click_element", targetId: "e01", label: "More information" });
+  assert.deepEqual(
+    c.context.recentActions.map((a) => [a.type, a.navigated]),
+    [
+      ["scroll_down", false],
+      ["click_element", true],
+    ],
+  );
+  await c.close();
+});
+
+test("an answer about a page that was replaced while Jev was thinking is not acted on", async () => {
+  const browser = fakeBrowser();
+  let elements = [{ id: "e01", role: "link", text: "First result" }];
+  browser.snapshot = async function () {
+    return { url: this.url, title: "", site: "generic", searchBoxId: null, elements, tabs: this.tabInfo() };
+  };
+  const sent = [];
+  const ch = (c, conf = 0.95) => ({ type: "choice", choice: c, confidence: conf, probabilities: { [c]: conf } });
+  const decideFn = async ({ snapshot }) => {
+    sent.push(snapshot.elements.map((e) => e.id));
+    if (sent.length === 1) {
+      // The page navigates while this request is in flight; ids from the new document never reuse e01.
+      browser.url = "https://example.com/other";
+      elements = [{ id: "e02", role: "link", text: "Unrelated link" }];
+      await c.refreshSnapshot();
+    }
+    return {
+      answers: {
+        intent: ch("click_element"),
+        target: ch(snapshot.elements[0].id),
+        site: ch("none"),
+        complete: { noul: 0.9 },
+        is_command: { noul: 0.95 },
+        destructive: { noul: 0.02 },
+        scroll_amount: { score: 1, confidence: 0.9, probabilities: {} },
+        tab_direction: ch("none"),
+      },
+      latencyMs: 1,
+      usage: {},
+      costUsd: 0,
+      candidates: { text: [], url: [] },
+      state: {},
+    };
+  };
+  const executed = [];
+  const c = new Controller({ browser, decideFn, executeFn: async (a) => (executed.push(a), { ok: true, detail: "ok" }) });
+  await c.start();
+  c.handleTranscript({ text: "click the first link", final: true, utteranceId: "u" });
+  await sleep(100);
+  assert.deepEqual(sent, [["e01"], ["e02"]], "asked again with the new page");
+  assert.deepEqual(
+    executed.map((a) => a.targetId),
+    ["e02"],
+    "never clicks the stale e01",
+  );
+  await c.close();
+});

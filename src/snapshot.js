@@ -3,13 +3,15 @@
  *
  *  - `collectElementsInPage` runs INSIDE the page (Playwright page.evaluate). It tags every
  *    interactive element with a stable `data-vb-id` (e01, e02, ...) and returns raw records.
+ *    Numbering continues from `firstId`, which the caller carries across documents, so an id
+ *    from a page the user has left never names an element on the next one.
  *  - `compactElements` runs in Node: prioritises viewport-visible elements, dedupes, truncates
  *    text and guards the total state size so it stays far below Jev's 32k-token limit.
  */
 import { MAX_ELEMENTS, MAX_ELEMENT_TEXT, MAX_STATE_CHARS } from "./constants.js";
 
 /** Runs in the browser. Must be self-contained (no closures). */
-export function collectElementsInPage() {
+export function collectElementsInPage(firstId = 1) {
   const SELECTOR = [
     "a[href]",
     "button",
@@ -34,7 +36,7 @@ export function collectElementsInPage() {
 
   const win = window;
   const doc = document;
-  if (!win.__vbNextId) win.__vbNextId = 1;
+  win.__vbNextId = Math.max(win.__vbNextId || 1, firstId);
 
   const vw = win.innerWidth;
   const vh = win.innerHeight;
@@ -129,6 +131,7 @@ export function collectElementsInPage() {
   }
 
   return {
+    nextId: win.__vbNextId,
     url: location.href,
     title: doc.title,
     scrollY: win.scrollY,

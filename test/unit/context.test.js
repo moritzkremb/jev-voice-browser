@@ -93,6 +93,27 @@ test("policy: 'no, the other one' excludes the previously clicked element and ta
   assert.ok(p.reasons.some((r) => r.name === "exclude_target"));
 });
 
+test("policy: 'no, the other one' after a click that loaded a new page goes back instead of clicking there", () => {
+  // The user clicked the wrong search result and landed on typesafe.ai/jev. The result they meant is
+  // on the results page; e01/e02 here are links of the new page, unrelated to what they meant.
+  const answers = {
+    ...base,
+    intent: { choice: "click_element", confidence: 0.8, probabilities: { click_element: 0.85, none: 0.15 } },
+    target: { choice: "e01", confidence: 0.6, probabilities: { e01: 0.55, e02: 0.4, none: 0.05 } },
+    is_correction: { noul: 0.9 },
+  };
+  const navigated = { ...context, recentActions: context.recentActions.map((a, i) => (i === 1 ? { ...a, navigated: true } : a)) };
+  const p = evaluatePolicy({ answers, candidates: { text: [], url: [] }, snapshot, isFinal: true, context: navigated });
+  assert.equal(p.decision, "act");
+  assert.equal(p.action.type, "go_back");
+});
+
+test("reverseAction: a submitted search that loaded a new page is undone by going back", () => {
+  const search = { type: "type_into_field", targetId: "e02", text: "jev", submit: true, label: "search box" };
+  assert.equal(reverseAction({ ...search, navigated: true }).type, "go_back");
+  assert.equal(reverseAction(search).type, "type_into_field");
+});
+
 test("policy: a plain follow-up command is not treated as a correction", () => {
   const answers = {
     ...base,

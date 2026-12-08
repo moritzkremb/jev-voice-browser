@@ -86,8 +86,12 @@ export function evaluatePolicy({ answers, candidates, snapshot, silentMs = 0, is
     const confidentIntent = intentName !== "none" && (intent?.confidence ?? 0) >= T.intentConfidence;
     // "the other one" names a new element; "not that one" alone does not (target comes back `none`
     // or the element just acted on) — the latter is a plain reversal.
+    // If the rejected action loaded a new page, the element they meant is on the page they left:
+    // anything Jev picks here is an unrelated element of the new page, so go back first.
     const namesNewTarget =
-      TARGET_INTENTS.has(intentName) && topChoices(answers.target, 2).some((c) => c.id !== lastAction.targetId && c.p >= T.targetTopProb);
+      !lastAction.navigated &&
+      TARGET_INTENTS.has(intentName) &&
+      topChoices(answers.target, 2).some((c) => c.id !== lastAction.targetId && c.p >= T.targetTopProb);
     // A confident closed-set command ("go back", "scroll down", "open youtube") said after a scroll
     // or click is what it says, not a request to reverse the last action: fall through to normal
     // handling. Only an unconfident / target-less correction is treated as "undo that".
@@ -164,6 +168,8 @@ export function evaluatePolicy({ answers, candidates, snapshot, silentMs = 0, is
 export function reverseAction(action) {
   switch (action?.type) {
     case "type_into_field":
+      // A submitted search that loaded a new page: the field is gone, going back is the undo.
+      if (action.navigated) return { type: "go_back", label: `undo ${describe(action)}` };
       return { type: "type_into_field", targetId: action.targetId, text: "", submit: false, label: `clear ${action.label || action.targetId}` };
     case "open_new_tab":
       return { type: "close_tab", label: "close the new tab" };

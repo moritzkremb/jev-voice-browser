@@ -19,6 +19,7 @@ export class BrowserManager {
     this.active = null;
     this.pages = [];
     this.listeners = new Set();
+    this.nextElementId = 1;
   }
 
   onChange(fn) {
@@ -105,7 +106,8 @@ export class BrowserManager {
     const page = await this.ensurePage();
     try {
       await page.waitForLoadState("domcontentloaded", { timeout: 1500 }).catch(() => {});
-      const data = await page.evaluate(collectElementsInPage);
+      const data = await page.evaluate(collectElementsInPage, this.nextElementId);
+      this.nextElementId = Math.max(this.nextElementId, data.nextId);
       return buildSnapshot(data, { tabs: this.tabInfo() });
     } catch (err) {
       // e.g. navigation in progress; return a minimal snapshot

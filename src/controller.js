@@ -11,6 +11,8 @@ import { parseCandidatePick, cleanTranscript } from "./spans.js";
 import { approxTokens } from "./snapshot.js";
 
 const avg = (xs) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
+const hasElement = (snapshot, id) =>
+  snapshot?.rawById ? Object.hasOwn(snapshot.rawById, id) : Boolean(snapshot?.elements?.some((e) => e.id === id));
 
 export class Controller extends EventEmitter {
   /**
@@ -194,12 +196,14 @@ export class Controller extends EventEmitter {
 
     this._expirePending();
     const textAtRequest = utt.text;
+    // Jev's element ids refer to this snapshot; `this.snapshot` may be replaced while it is in flight.
+    const snapshot = this.snapshot;
     let result;
     try {
       result = await this._decide(
         {
           transcript: textAtRequest,
-          snapshot: this.snapshot,
+          snapshot,
           pendingConfirmation: this.pending ? describe(this.pending) : null,
           tabs: this.browser.tabInfo(),
           context: this.context,
@@ -236,12 +240,22 @@ export class Controller extends EventEmitter {
     const policy = evaluatePolicy({
       answers: result.answers,
       candidates: result.candidates,
-      snapshot: this.snapshot,
+      snapshot,
       silentMs,
       isFinal: utt.final && !stale,
       pending: this.pending,
       context: this.context,
     });
+
+    if (this.snapshot !== snapshot) {
+      const ids = [policy.action?.targetId, ...(policy.candidates || []).map((c) => c.id)].filter(Boolean);
+      const gone = ids.find((id) => !hasElement(this.snapshot, id));
+      if (gone) {
+        this._log("info", `"${textAtRequest}" → ${policy.decision} dropped: ${gone} is no longer on the page`);
+        if (trigger !== "page-changed") await this.decideNow("page-changed");
+        return;
+      }
+    }
 
     const decision = {
       transcript: textAtRequest,
@@ -370,6 +384,7 @@ export class Controller extends EventEmitter {
       targetLabel: action.label ?? null,
       text: action.text ?? null,
       url: action.url ?? null,
+      navigated: Boolean(navigated),
       said,
       ok,
       outcome,

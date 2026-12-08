@@ -124,3 +124,26 @@ test("collectElementsInPage: a secret field's value never becomes its label", as
     await browser.close();
   }
 });
+
+test("collectElementsInPage: numbering continues across documents, so ids are never reused", async () => {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const html = (body) => "data:text/html," + encodeURIComponent(body);
+    await page.goto(html(`<a href="/a">First result</a><a href="/b">Second result</a>`));
+    const first = await page.evaluate(collectElementsInPage, 1);
+    assert.deepEqual(first.elements.map((e) => e.id), ["e01", "e02"]);
+    assert.equal(first.nextId, 3);
+    // Re-snapshotting the same document keeps its ids.
+    assert.deepEqual((await page.evaluate(collectElementsInPage, first.nextId)).elements.map((e) => e.id), ["e01", "e02"]);
+
+    await page.goto(html(`<a href="/docs">Documentation</a>`)); // a new document: window state is gone
+    assert.equal(await page.evaluate(() => window.__vbNextId), undefined);
+    const second = await page.evaluate(collectElementsInPage, first.nextId);
+    assert.deepEqual(second.elements.map((e) => e.id), ["e03"]);
+    assert.equal(await page.locator('[data-vb-id="e01"]').count(), 0, "a stale id matches nothing");
+  } finally {
+    await browser.close();
+  }
+});
