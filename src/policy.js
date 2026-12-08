@@ -5,6 +5,7 @@
 import {
   T,
   TARGET_INTENTS,
+  DESTRUCTIVE_ACTIONS,
   SITE_HOME,
   SITE_SEARCH,
   DEFAULT_SEARCH_ENGINE,
@@ -148,8 +149,7 @@ export function evaluatePolicy({ answers, candidates, snapshot, silentMs = 0, is
 
   // 5. Destructive? Only side-effecting element actions can be.
   const destructive = answers.destructive?.noul ?? 0;
-  const canBeDestructive = ["click_element", "press_enter", "select_option"].includes(action.type);
-  if (canBeDestructive) {
+  if (DESTRUCTIVE_ACTIONS.has(action.type)) {
     const safe = destructive < T.destructive;
     check(reasons, "destructive", destructive, T.destructive, safe, safe ? "reversible action" : "needs spoken confirmation");
     if (!safe) {

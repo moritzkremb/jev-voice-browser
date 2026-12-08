@@ -3,7 +3,7 @@
  * policy -> Playwright action -> fresh snapshot. Emits events for the UI / demo / tests.
  */
 import { EventEmitter } from "node:events";
-import { DEBOUNCE_MS, SILENCE_COMPLETE_MS, CANDIDATE_TTL_MS, CONFIRMATION_TTL_MS, MAX_INFLIGHT, MAX_CONTEXT_ACTIONS, MODEL, T } from "./constants.js";
+import { DEBOUNCE_MS, SILENCE_COMPLETE_MS, CANDIDATE_TTL_MS, CONFIRMATION_TTL_MS, DESTRUCTIVE_ACTIONS, MAX_INFLIGHT, MAX_CONTEXT_ACTIONS, MODEL, T } from "./constants.js";
 import { decide, isAbortError } from "./jev.js";
 import { evaluatePolicy, describe } from "./policy.js";
 import { execute } from "./executor.js";
@@ -76,6 +76,15 @@ export class Controller extends EventEmitter {
     if (this.pending && Date.now() >= this.pendingExpiresAt) this._clearPending();
   }
 
+  _setPending(action, summary) {
+    clearTimeout(this.pendingTimer);
+    this.pending = action;
+    this.pendingExpiresAt = Date.now() + CONFIRMATION_TTL_MS;
+    this.pendingTimer = setTimeout(() => this._clearPending(), CONFIRMATION_TTL_MS);
+    this.emit("pending", { action, summary });
+    return this.browser.overlay("toast", `Say "confirm" to ${describe(action)}`, CONFIRMATION_TTL_MS);
+  }
+
   /** Typed command fallback: behaves like a final utterance. */
   handleCommand(text) {
     return this.handleTranscript({ text, final: true, utteranceId: `typed-${Date.now()}` });
@@ -135,12 +144,9 @@ export class Controller extends EventEmitter {
         const action = { ...this.candidates.intent, targetId: c.id, label: c.label };
         const needsConfirmation = this.candidates.needsConfirmation;
         this.candidates = null;
-        if (needsConfirmation) {
-          this.pending = action;
-          const summary = `say "confirm" to ${describe(action)}`;
+        if (needsConfirmation && DESTRUCTIVE_ACTIONS.has(action.type)) {
           this.browser.overlay("clearCandidates");
-          this.browser.overlay("toast", `Say "confirm" to ${describe(action)}`, 6000);
-          this.emit("pending", { action, summary });
+          this._setPending(action, `say "confirm" to ${describe(action)}`);
         } else {
           this._runAction(action, { via: "candidate-pick" });
         }
@@ -270,12 +276,7 @@ export class Controller extends EventEmitter {
         break;
       case "confirm":
         this._consume(utt, textAtRequest);
-        clearTimeout(this.pendingTimer);
-        this.pending = policy.action;
-        this.pendingExpiresAt = Date.now() + CONFIRMATION_TTL_MS;
-        this.pendingTimer = setTimeout(() => this._clearPending(), CONFIRMATION_TTL_MS);
-        this.emit("pending", { action: policy.action, summary: policy.summary });
-        await this.browser.overlay("toast", `Say "confirm" to ${describe(policy.action)}`, CONFIRMATION_TTL_MS);
+        await this._setPending(policy.action, policy.summary);
         break;
       case "cancel":
         this._consume(utt, textAtRequest);

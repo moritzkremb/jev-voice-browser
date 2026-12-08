@@ -60,6 +60,7 @@ export const T = {
 };
 
 export const TARGET_INTENTS = new Set(["click_element", "type_into_field", "select_option"]);
+export const DESTRUCTIVE_ACTIONS = new Set(["click_element", "press_enter", "select_option"]); // the only actions that can need confirmation
 
 // ---------------------------------------------------------------------------
 // Sites (code owns URLs; Jev only picks the name)

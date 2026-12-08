@@ -198,6 +198,48 @@ for (const resolution of ["confirm", "cancel"]) {
   });
 }
 
+function offerCandidates(c, type) {
+  c.candidates = {
+    list: [
+      { n: 1, id: "e01", label: "More information" },
+      { n: 2, id: "e02", label: "Other link" },
+    ],
+    intent: { type, text: "hello" },
+    needsConfirmation: true,
+    at: Date.now(),
+  };
+}
+
+test("a destructive candidate pick expires like any other pending confirmation", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  const { c, executed, browser } = setup({ latency: 0, execMs: 0 });
+  t.after(() => c.close());
+  await c.start();
+  offerCandidates(c, "click_element");
+  c.handleTranscript({ text: "number one", final: true, utteranceId: "pick" });
+  assert.equal(c.pending.targetId, "e01");
+  assert.ok(browser.overlayCalls.some(([fn, , ms]) => fn === "toast" && ms === CONFIRMATION_TTL_MS));
+  t.mock.timers.tick(CONFIRMATION_TTL_MS);
+  assert.equal(c.pending, null);
+  c.handleTranscript({ text: "confirm", final: true, utteranceId: "late" });
+  clearTimeout(c.debounceTimer);
+  await c.decideNow();
+  assert.deepEqual(executed, []);
+});
+
+test("a candidate pick for an action that cannot be destructive runs without confirmation", async (t) => {
+  const { c, executed } = setup();
+  t.after(() => c.close());
+  await c.start();
+  offerCandidates(c, "type_into_field");
+  c.handleTranscript({ text: "number two", final: true, utteranceId: "pick" });
+  await sleep(50);
+  assert.equal(c.pending, null);
+  assert.equal(executed.length, 1);
+  assert.equal(executed[0].type, "type_into_field");
+  assert.equal(executed[0].targetId, "e02");
+});
+
 test("commands spoken in one breath: words after an executed command become a new command", async () => {
   const { c, executed } = setup();
   await c.start();
